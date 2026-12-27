@@ -13,6 +13,10 @@ struct RemoteView: View {
     @State private var showKeyboard = false
     @State private var text = ""
     @State private var presses = 0
+    /// Pașii în curs de învățare pentru butonul „Căști”. nil = nu învăț.
+    @State private var recording: [RemoteKey]?
+    /// Pașii salvați, separat pentru fiecare televizor.
+    @AppStorage("headphoneSteps") private var savedSteps = Data()
 
     private var selected: SavedTV? { tvs.first { $0.id.uuidString == selectedID } ?? tvs.first }
 
@@ -81,32 +85,58 @@ struct RemoteView: View {
 
     private var dpad: some View {
         ZStack {
-            Circle().fill(Theme.surface)
-            arrow("chevron.up", "Sus", .up).offset(y: -78)
-            arrow("chevron.down", "Jos", .down).offset(y: 78)
-            arrow("chevron.left", "Stânga", .left).offset(x: -78)
-            arrow("chevron.right", "Dreapta", .right).offset(x: 78)
+            sector("chevron.up", "Sus", .up, angle: -90)
+            sector("chevron.right", "Dreapta", .right, angle: 0)
+            sector("chevron.down", "Jos", .down, angle: 90)
+            sector("chevron.left", "Stânga", .left, angle: 180)
             Button {
                 run(.key(.enter))
             } label: {
                 Text("OK")
-                    .font(.title2.bold())
+                    .font(.title3.bold())
                     .foregroundStyle(.white)
-                    .frame(width: 88, height: 88)
+                    .frame(width: 74, height: 74)
                     .background(Theme.accent, in: Circle())
+                    .contentShape(Circle())
             }
             .buttonStyle(PressStyle())
         }
-        .frame(width: 226, height: 226)
+        .frame(width: 192, height: 192)
+    }
+
+    /// Un sfert de cerc: toată zona colorată răspunde la atingere, nu doar săgeata.
+    private func sector(_ icon: String, _ label: String, _ key: RemoteKey, angle: Double) -> some View {
+        let shape = Sector(angle: .degrees(angle))
+        let radians = angle * .pi / 180
+        return Button {
+            run(.key(key))
+        } label: {
+            ZStack {
+                shape.fill(Theme.surface)
+                Image(systemName: icon)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .offset(x: 68 * cos(radians), y: 68 * sin(radians))
+            }
+            .frame(width: 192, height: 192)
+            .contentShape(shape)
+        }
+        .buttonStyle(SectorStyle())
+        .accessibilityLabel(label)
     }
 
     private var navigationRow: some View {
-        HStack {
-            round("arrow.uturn.backward", "Înapoi", .key(.back))
-            Spacer()
-            round("house.fill", "Acasă", .key(.home))
-            Spacer()
-            round("line.3.horizontal", "Meniu", .key(.menu))
+        VStack(spacing: 10) {
+            HStack {
+                round("arrow.uturn.backward", "Înapoi", .key(.back))
+                Spacer()
+                round("house.fill", "Acasă", .key(.home))
+                Spacer()
+                headphonesButton
+                Spacer()
+                round("line.3.horizontal", "Meniu", .key(.menu))
+            }
+            if let steps = recording { recordingPanel(steps) }
         }
     }
 
@@ -126,6 +156,65 @@ struct RemoteView: View {
             rocker("CH", up: ("chevron.up", "Canal următor", .key(.channelUp)),
                    down: ("chevron.down", "Canal anterior", .key(.channelDown)))
         }
+    }
+
+    private var headphoneKeys: [RemoteKey] {
+        guard let id = selected?.id.uuidString,
+              let all = try? JSONDecoder().decode([String: [String]].self, from: savedSteps) else { return [] }
+        return (all[id] ?? []).compactMap(RemoteKey.init(rawValue:))
+    }
+
+    private func saveHeadphoneKeys(_ keys: [RemoteKey]) {
+        guard let id = selected?.id.uuidString else { return }
+        var all = (try? JSONDecoder().decode([String: [String]].self, from: savedSteps)) ?? [:]
+        all[id] = keys.map(\.rawValue)
+        savedSteps = (try? JSONEncoder().encode(all)) ?? Data()
+    }
+
+    private var headphonesButton: some View {
+        Button {
+            guard recording == nil else { return }
+            let keys = headphoneKeys
+            if keys.isEmpty {
+                recording = []
+            } else if let selected {
+                presses += 1
+                Task { await controller.playSteps(keys, on: selected) }
+            }
+        } label: {
+            Image(systemName: "headphones")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 58, height: 58)
+                .background(recording == nil ? Theme.surface : Theme.accent, in: Circle())
+        }
+        .buttonStyle(PressStyle())
+        .disabled(selected == nil)
+        .contextMenu {
+            Button("Învață din nou", systemImage: "arrow.clockwise") { recording = [] }
+        }
+        .accessibilityLabel("Căști")
+    }
+
+    private func recordingPanel(_ steps: [RemoteKey]) -> some View {
+        VStack(spacing: 8) {
+            Text("Învăț căștile: \(steps.count) pași. Mergi cu săgețile până la ele și apasă OK.")
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 24) {
+                Button("Renunță", role: .cancel) { recording = nil }
+                Button("Salvează") {
+                    saveHeadphoneKeys(steps)
+                    recording = nil
+                }
+                .bold()
+                .disabled(steps.isEmpty)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(10)
+        .frame(maxWidth: .infinity)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var appRow: some View {
@@ -230,20 +319,6 @@ struct RemoteView: View {
         .accessibilityLabel(label)
     }
 
-    private func arrow(_ icon: String, _ label: String, _ key: RemoteKey) -> some View {
-        Button {
-            run(.key(key))
-        } label: {
-            Image(systemName: icon)
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 66, height: 66)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(label)
-    }
-
     private func rocker(_ title: String, up: (String, String, TVAction),
                         down: (String, String, TVAction)) -> some View {
         VStack(spacing: 0) {
@@ -273,6 +348,7 @@ struct RemoteView: View {
 
     private func run(_ action: TVAction) {
         presses += 1
+        if recording != nil, case .key(let key) = action { recording?.append(key) }
         Task { await controller.run(VoiceCommand(action), selected: selected, all: tvs) }
     }
 }
@@ -288,6 +364,36 @@ private struct PressStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// Sfert de inel centrat pe unghiul dat, cu un spațiu egal față de vecini și de butonul OK.
+private struct Sector: Shape {
+    let angle: Angle
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let outer = min(rect.width, rect.height) / 2
+        let inner: CGFloat = 41
+        let gap: CGFloat = 4
+        let outerHalf = Angle.degrees(45) - .radians(gap / 2 / outer)
+        let innerHalf = Angle.degrees(45) - .radians(gap / 2 / inner)
+        var path = Path()
+        path.addArc(center: center, radius: outer,
+                    startAngle: angle - outerHalf, endAngle: angle + outerHalf, clockwise: false)
+        path.addArc(center: center, radius: inner,
+                    startAngle: angle + innerHalf, endAngle: angle - innerHalf, clockwise: true)
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Luminează doar zona apăsată, fără să o micșoreze.
+private struct SectorStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .brightness(configuration.isPressed ? 0.18 : 0)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

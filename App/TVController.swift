@@ -64,6 +64,19 @@ final class TVController {
         }
     }
 
+    /// Repetă pașii învățați prin meniul TV. Pauza lasă meniul să se deseneze.
+    func playSteps(_ keys: [RemoteKey], on tv: SavedTV) async {
+        do {
+            for key in keys {
+                try await send([key], to: tv)
+                try await Task.sleep(for: .seconds(1))
+            }
+            status = "\(tv.name): gata"
+        } catch {
+            status = "\(tv.name): \(error.localizedDescription)"
+        }
+    }
+
     /// KEY_POWER comută starea, deci verificăm înainte ca „oprește” să nu pornească televizorul.
     private func powerOff(_ tv: SavedTV) async throws {
         guard let info = await TVHTTP.info(host: tv.host) else { throw TVError.unreachable }
