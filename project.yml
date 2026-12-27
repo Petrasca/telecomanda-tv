@@ -1,0 +1,33 @@
+name: TelecomandaTV
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  TVCore:
+    path: TVCore
+targets:
+  TelecomandaTV:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: TVCore
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Telecomandă TV
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocalNetworkUsageDescription: Aplicația comandă televizorul prin rețeaua ta Wi-Fi.
+        NSBonjourServices: [_samsungmsf._tcp]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSMicrophoneUsageDescription: Microfonul e folosit doar pentru comenzile vocale.
+        NSSpeechRecognitionUsageDescription: Transformă comanda ta vocală în text.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ro.adipetrasca.telecomandatv
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
